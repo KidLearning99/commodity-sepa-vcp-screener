@@ -13,6 +13,7 @@ Benchmark: DBC (Invesco DB Commodity Index Tracking Fund). All items are listed.
 Educational and research use only. Not financial advice.
 """
 import yfinance as yf
+import value   # Graham valuation, Buffett checks, Buffett Indicator
 import decision
 decision.FUND_NA_HEAD  = "No revenue or earnings data"
 decision.FUND_NA_TEXT  = ("Futures and ETFs have no revenue or earnings, and for a stock nothing came back, so this leg "
@@ -794,6 +795,16 @@ def enrich_stock(r):
         except Exception:
             pass
 
+        # Graham valuation and Buffett quality checks (value.py)
+        try:
+            try:
+                _inc = t.income_stmt   # annual: EPS history, net income, EBIT, interest
+            except Exception:
+                _inc = None
+            r["value"] = value.stock_value(inf2, _inc, r.get("price"), (VALUE_Y_AU if ticker.upper().endswith(".AX") else VALUE_Y))
+        except Exception as _ve:
+            print(f"  value {ticker}: {type(_ve).__name__}: {_ve}")
+
         # Calendar (inline)
         try:
             today = today_ny()
@@ -920,6 +931,10 @@ def fetch_all():
             candidates.append(r)
     print(f"Scored: {len(candidates)} of {len(hist_map)} - now enriching stocks with company data...")
 
+    global VALUE_Y, VALUE_Y_AU
+    VALUE_Y = value.aaa_yield("US")
+    VALUE_Y_AU = value.aaa_yield("AU")
+    print(f"Graham bond yield: {VALUE_Y}")
     # Step 3: enrich passing stocks with t.info (parallel, but only ~candidates)
     results = []
     with ThreadPoolExecutor(max_workers=8) as ex:
@@ -958,7 +973,7 @@ def fetch_all():
             r["decision"] = None
     bt = decision.backtest(hist_map, SPY_CLOSE, min_adv=0)   # curated, liquid list
     print(f"Backtest of the BUY rule: {bt}")
-    META = {"market": market, "backtest": bt, "universe": len(hist_map),
+    META = {"market": market, "backtest": bt, "universe": len(hist_map), "valueY": VALUE_Y,
             "kinds": {k: sum(1 for r in results if r.get("kind") == k) for k in ("Futures", "ETF", "Stock")}}
     from collections import Counter
     print("Decisions:", dict(Counter((r.get("decision") or {}).get("action") for r in results)))
@@ -967,6 +982,8 @@ def fetch_all():
     return results
 
 META = {}
+VALUE_Y = {}
+VALUE_Y_AU = {}
 
 # Deployment is handled by GitHub Pages via the workflow — no publish function needed.
 
